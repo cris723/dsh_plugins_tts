@@ -8,16 +8,18 @@ const settle = async () => {
   for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve));
 };
 
-function createHarness(parts) {
+function createHarness(parts, decodePeak = 0.08) {
   const requests = [];
   const sources = [];
+  const gains = [];
+  const destination = {};
   let loader;
   const registrations = {};
 
   class FakeAudioContext {
     constructor() {
       this.state = 'running';
-      this.destination = {};
+      this.destination = destination;
     }
 
     createBufferSource() {
@@ -26,7 +28,8 @@ function createHarness(parts) {
         onended: null,
         started: false,
         stopped: false,
-        connect() {},
+        connections: [],
+        connect(target) { this.connections.push(target); },
         start() { this.started = true; },
         stop() { this.stopped = true; },
       };
@@ -34,8 +37,23 @@ function createHarness(parts) {
       return source;
     }
 
+    createGain() {
+      const node = {
+        gain: { value: 1 },
+        connections: [],
+        connect(target) { this.connections.push(target); },
+      };
+      gains.push(node);
+      return node;
+    }
+
     decodeAudioData() {
-      return Promise.resolve({ duration: 5 });
+      const samples = new Float32Array([decodePeak, -decodePeak / 2, decodePeak / 4, 0]);
+      return Promise.resolve({
+        duration: 5,
+        numberOfChannels: 1,
+        getChannelData() { return samples; },
+      });
     }
 
     resume() {
@@ -110,6 +128,8 @@ function createHarness(parts) {
     injected,
     requests,
     sources,
+    gains,
+    destination,
     playerState: () => injected.hooks.player.getSnapshot(),
   };
 }
@@ -140,4 +160,32 @@ test('预取后的后续分段按顺序连续播放且不重复请求', async ()
   assert.ok(harness.sources.every(source => source.started === true));
   assert.deepEqual(harness.requests.map(request => request.part), [0, 1, 2, 3]);
   assert.equal(harness.playerState().active, null);
+});
+
+test('小音量语音按峰值自动提升到目标电平', async () => {
+  const harness = createHarness(1, 0.08);
+  harness.injected.autoPlay('message-1');
+  await settle();
+
+  assert.equal(harness.gains.length, 1);
+  assert.ok(Math.abs(harness.gains[0].gain.value - 10) < 1e-6);
+  assert.equal(harness.sources[0].connections[0], harness.gains[0]);
+  assert.equal(harness.gains[0].connections[0], harness.destination);
+});
+
+test('本来较响的语音不会被放大到削波', async () => {
+  const harness = createHarness(1, 0.95);
+  harness.injected.autoPlay('message-1');
+  await settle();
+
+  assert.ok(harness.gains[0].gain.value < 1);
+  assert.ok(harness.gains[0].gain.value <= 0.8 / 0.95 + 1e-6);
+});
+
+test('极低峰值的增益最多放大 16 倍', async () => {
+  const harness = createHarness(1, 0.01);
+  harness.injected.autoPlay('message-1');
+  await settle();
+
+  assert.equal(harness.gains[0].gain.value, 16);
 });

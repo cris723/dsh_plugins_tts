@@ -24,7 +24,7 @@
 ## 音色与语音来源
 
 - 使用 [大肥鱼 TTS 云端音频平台](https://tts.licoai.tech/) 的 `deepseek` 音色，即视频里大肥鱼本人的声线。
-- Host 插件读取 Session 日志中的助手消息正文，剔除 Markdown 标记后切成约 160 字的小段，再逐段调用 `POST https://tts.licoai.tech/tts-api/v1/speech`（`voice` 取设置里的 `defaultVoice`，默认 `deepseek`；`format: "mp3"`；`speed` 见下），返回 MP3 后在浏览器用 Web Audio API 播放。前端会提前预取后续两段音频，减少段间等待。默认发送纯口语文本，只有显式开启语气标签时才会在发送前插入官方标签。
+- Host 插件读取 Session 日志中的助手消息正文，剔除 Markdown 标记后切成约 160 字的小段，再逐段调用 `POST https://tts.licoai.tech/tts-api/v1/speech`（`voice` 取设置里的 `defaultVoice`，默认 `deepseek`；`format: "mp3"`；`speed` 见下），返回 MP3 后在浏览器用 Web Audio API 播放。前端会提前预取后续两段音频，减少段间等待，并按每段音频的峰值自动增益，避免音量偏小。默认发送纯口语文本，只有显式开启语气标签时才会在发送前插入官方标签。
 - 费用走大肥鱼 TTS 的套餐额度（按输出音频秒数扣除），不消耗 DeepSeek 账号或 API Key 额度。
 - 密钥只在 Host 端读取，不会下发到浏览器：优先读 `~/.dsh/dafeiyu-tts/settings.json` 里的 `apiKey`（Windows 为 `%USERPROFILE%\.dsh\dafeiyu-tts\settings.json`），其次读环境变量 `DAFEIYU_TTS_API_KEY`。
 - 只发送需要朗读的那一小段口语文本到云端（开启语气标签时含官方标签），不发送会话历史、用户消息、工具结果或任何凭据。播放不会写入 Session，也不会进入模型上下文。

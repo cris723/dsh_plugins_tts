@@ -84,6 +84,8 @@ window.__ModuleLoader__.load({
 
     const AUTO_READ_KEY = 'dafeiyu-tts:auto-read';
     const PREFETCH_AHEAD = 2;
+    const PLAYBACK_TARGET_PEAK = 0.8;
+    const PLAYBACK_MAX_GAIN = 16;
 
     function loadAutoRead() {
       try {
@@ -239,7 +241,14 @@ window.__ModuleLoader__.load({
         if (run !== this.run) return;
         const source = run.ac.createBufferSource();
         source.buffer = buffer;
-        source.connect(run.ac.destination);
+        if (typeof run.ac.createGain === 'function') {
+          const gain = run.ac.createGain();
+          gain.gain.value = this.playbackGain(buffer);
+          source.connect(gain);
+          gain.connect(run.ac.destination);
+        } else {
+          source.connect(run.ac.destination);
+        }
         run.index = index;
         run.source = source;
         source.onended = () => {
@@ -256,6 +265,22 @@ window.__ModuleLoader__.load({
         }
         this.setActive('playing');
         this.prefetch(run, index + 1);
+      }
+
+      /** 大肥鱼 TTS 原始输出偏轻；按每段解码后的峰值提升音量，并给峰值留出余量避免削波。 */
+      playbackGain(buffer) {
+        if (buffer === null || typeof buffer !== 'object'
+          || typeof buffer.numberOfChannels !== 'number' || typeof buffer.getChannelData !== 'function') return 1;
+        let peak = 0;
+        for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+          const samples = buffer.getChannelData(channel);
+          for (let index = 0; index < samples.length; index++) {
+            const value = Math.abs(samples[index]);
+            if (value > peak) peak = value;
+          }
+        }
+        if (!(peak > 0) || !Number.isFinite(peak)) return 1;
+        return Math.min(PLAYBACK_MAX_GAIN, PLAYBACK_TARGET_PEAK / peak);
       }
 
       prefetch(run, from) {
