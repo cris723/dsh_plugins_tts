@@ -2,8 +2,8 @@
  * 大肥鱼语音播放：Host 半边。
  *
  * 注册一个需要登录态的本地朗读路由。每次请求从 Session 日志中读取一条已完成的
- * 助手消息，把 Markdown 转成口语文本并切块，默认给 deepseek 音色加上偏少萝莉的
- * 俏皮、多语气标签，再调用大肥鱼 TTS 云端合成接口返回一段 MP3。
+ * 助手消息，把 Markdown 转成口语文本并切块，再调用大肥鱼 TTS 云端合成接口返回
+ * 一段 MP3。可选的自动语气标签默认关闭，只有设置里显式开启时才插入。
  * 密钥只在 Host 端读取，不发送到客户端。
  */
 
@@ -19,6 +19,7 @@ const CLOUD_BASE_URL = 'https://tts.licoai.tech/tts-api';
 const DEFAULT_VOICE = 'deepseek';
 export const TONE_STYLE = 'loli-playful';
 export const LITE_TONE_STYLE = 'loli-lite';
+export const DEFAULT_TONE_STYLE = 'off';
 export const TONE_SPEED_FACTOR = 1.04;
 
 const TONE_TAGS = Object.freeze({
@@ -39,22 +40,21 @@ const TONE_CUES = Object.freeze({
 });
 
 /**
- * 默认开启 "loli-playful"（每段都带俏皮语气）；settings.json 里写
- * toneStyle: "loli-lite" 回到较克制的软甜版本，写 "off" 恢复原始朗读。
- * 服务端没有独立的年龄/音色提示词，这里只用官方文档列出的正文标签。
+ * 默认关闭（"off"）；settings.json 里显式写 "loli-playful" 或 "loli-lite"
+ * 才启用对应的自动语气标签与语速微调。服务端没有独立的年龄/音色提示词，
+ * 这里只在开启时使用官方文档列出的正文标签。
  */
 export function normalizeToneStyle(value) {
-  if (value === false) return 'off';
   if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
-    if (normalized === 'off' || normalized === 'none' || normalized === 'raw') return 'off';
+    if (normalized === TONE_STYLE || normalized === 'playful') return TONE_STYLE;
     if (normalized === LITE_TONE_STYLE || normalized === 'soft') return LITE_TONE_STYLE;
   }
-  return TONE_STYLE;
+  return DEFAULT_TONE_STYLE;
 }
 
-/** 少萝莉风格把用户设置的语速轻微提高 4%，并始终限制在接口允许的 0.5–2.0。 */
-export function effectiveSpeed(baseSpeed, toneStyle = TONE_STYLE) {
+/** 只有显式开启语气风格才把语速轻微提高 4%；默认保持用户设置的语速，并限制在接口允许的 0.5–2.0。 */
+export function effectiveSpeed(baseSpeed, toneStyle = DEFAULT_TONE_STYLE) {
   const raw = Number.isFinite(baseSpeed) ? Math.min(2, Math.max(0.5, baseSpeed)) : 1;
   if (normalizeToneStyle(toneStyle) === 'off') return raw;
   return Math.min(2, Math.max(0.5, Number((raw * TONE_SPEED_FACTOR).toFixed(2))));
@@ -105,8 +105,8 @@ export function splitSentences(text) {
 }
 
 /**
- * 在正文中插入官方支持的语气标签，塑造软甜、俏皮、爱笑、带一点奶气的少萝莉感。
- * 默认风格在每段开头固定带 [soft tone] [偷笑]；loli-lite 则按内容自适应。
+ * 可选的语气标签：仅在 toneStyle 显式设为 loli-playful 或 loli-lite 时启用。
+ * 在正文中插入官方支持的语气标签，默认关闭时原样返回。
  * 只加标签，不改写说话内容；每块正文最多两个内部情绪标签，避免过密。
  */
 export function styleSpeechPart(text, options = {}) {

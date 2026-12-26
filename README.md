@@ -1,6 +1,6 @@
 # 大肥鱼语音播放
 
-给每条已完成的助手回复加一个「用大肥鱼语音朗读」喇叭按钮，点一下就能用视频里大肥鱼本人的声线把回复念出来。默认带上偏少萝莉的俏皮语气。
+给每条已完成的助手回复加一个「用大肥鱼语音朗读」喇叭按钮，点一下就能用大肥鱼 TTS 的声线把回复念出来。默认按设置里的音色原声朗读，不自动添加语气标签或调整语速。
 
 ## 从 GitHub 安装
 
@@ -24,31 +24,30 @@
 ## 音色与语音来源
 
 - 使用 [大肥鱼 TTS 云端音频平台](https://tts.licoai.tech/) 的 `deepseek` 音色，即视频里大肥鱼本人的声线。
-- Host 插件读取 Session 日志中的助手消息正文，剔除 Markdown 标记后切成约 90 字的小段，给每段加上语气标签，再逐段调用 `POST https://tts.licoai.tech/tts-api/v1/speech`（`voice: "deepseek"`、`format: "mp3"`、`speed` 见下），返回 MP3 后在浏览器用 Web Audio API 播放。
+- Host 插件读取 Session 日志中的助手消息正文，剔除 Markdown 标记后切成约 90 字的小段，再逐段调用 `POST https://tts.licoai.tech/tts-api/v1/speech`（`voice` 取设置里的 `defaultVoice`，默认 `deepseek`；`format: "mp3"`；`speed` 见下），返回 MP3 后在浏览器用 Web Audio API 播放。默认发送纯口语文本，只有显式开启语气标签时才会在发送前插入官方标签。
 - 费用走大肥鱼 TTS 的套餐额度（按输出音频秒数扣除），不消耗 DeepSeek 账号或 API Key 额度。
 - 密钥只在 Host 端读取，不会下发到浏览器：优先读 `~/.dsh/dafeiyu-tts/settings.json` 里的 `apiKey`（Windows 为 `%USERPROFILE%\.dsh\dafeiyu-tts\settings.json`），其次读环境变量 `DAFEIYU_TTS_API_KEY`。
-- 只发送需要朗读的那一小段口语文本（含官方语气标签）到云端，不发送会话历史、用户消息、工具结果或任何凭据。播放不会写入 Session，也不会进入模型上下文。
-- 当前默认 `deepseek` 音色、`toneStyle: "loli-playful"`、基础语速 `1.0`（实际发送 `1.04`）；可在大肥鱼 TTS 设置文件的 `defaultVoice`、`speed`、`toneStyle` 字段调整，下一次朗读生效。
+- 只发送需要朗读的那一小段口语文本到云端（开启语气标签时含官方标签），不发送会话历史、用户消息、工具结果或任何凭据。播放不会写入 Session，也不会进入模型上下文。
+- 当前默认 `toneStyle: "off"`（不加语气标签、不额外改语速），使用设置里的 `defaultVoice` 和 `speed`（`speed` 默认 `1.0`）；可在大肥鱼 TTS 设置文件的 `defaultVoice`、`speed`、`toneStyle` 字段调整，下一次朗读生效。
 
-## 默认语气：少萝莉·俏皮（loli-playful）
+## 自动语气标签（默认关闭，可选开启）
 
-大肥鱼 TTS 的原生语音接口（`POST /tts-api/v1/speech`）只接受 `text`、`voice`、`speed`、`format`、`sample_rate` 等字段，**没有独立的年龄或风格提示词参数**。所以本插件不改音色本身，而是在朗读正文里自动插入官方支持的方括号语气标签，并轻微提一点语速，让 `deepseek` 音色听起来更软、更爱笑、带一点俏皮：
+默认不改写朗读正文，也不调整语速，直接使用设置里的音色和 `speed`。原生语音接口（`POST /tts-api/v1/speech`）只接受 `text`、`voice`、`speed`、`format`、`sample_rate` 等字段，**没有独立的年龄或风格提示词参数**。如果仍想尝试，可在 `%USERPROFILE%\.dsh\dafeiyu-tts\settings.json` 里显式设置 `toneStyle`：
 
-- 每段开头加 `[soft tone]` 和 `[偷笑]`，固定带出俏皮的起手语气；首句是亲昵、惊讶或问句时，再补 `[亲亲]`、`[gasps]` 或 `[嗯]`。
-- 后续按句子内容加 `[轻笑]`、`[giggles]`、`[偷笑]`、`[亲亲]`、`[gasps]`、`[嗯]`；较长且平缓的段落结尾会加 `[slow]`。
-- 实际发送语速为设置里的 `speed` × 1.04，并限制在接口允许的 `0.5–2.0`。
-- 每段（约 90 字）除开头外最多 2 个情绪标签，避免每句都加标签、听起来做作。
+- `"loli-playful"`：每段开头加 `[soft tone]` 和 `[偷笑]`，后续按句子内容加 `[轻笑]`、`[giggles]`、`[偷笑]`、`[亲亲]`、`[gasps]`、`[嗯]`；首句是亲昵、惊讶或问句时再补 `[亲亲]`、`[gasps]`、`[嗯]`，较长且平缓的段落结尾会加 `[slow]`。
+- `"loli-lite"`：较克制的软甜版，按内容在 `[轻笑]`、`[偷笑]`、`[嗯]`、`[亲亲]`、`[gasps]` 之间选择，不固定每段 `[偷笑]`。
+- 开启任一风格后，语速为设置里的 `speed` × 1.04，并限制在接口允许的 `0.5–2.0`；每段（约 90 字）除开头外最多 2 个情绪标签。
 - 标签只加在发送给 TTS 的文本里，Session 日志、界面字幕和复制出来的回复都不受影响。
 
-例如「才不是摸鱼呢！本鱼只是在偷偷充电。嘿嘿，被你发现啦。」会发送：
+例如开启 `loli-playful` 后，「才不是摸鱼呢！本鱼只是在偷偷充电。嘿嘿，被你发现啦。」会发送：
 
 ```text
 [soft tone] [偷笑] 才不是摸鱼呢！ 本鱼只是在偷偷充电。 [giggles] 嘿嘿，被你发现啦。
 ```
 
-如果更喜欢之前较克制的软甜版，可在 `%USERPROFILE%\.dsh\dafeiyu-tts\settings.json` 里写 `"toneStyle": "loli-lite"`；写 `"off"` 可关闭自动语气标签并恢复原始语速；不写该字段时默认就是 `loli-playful`。
+写 `"toneStyle": "off"` 或不写该字段时（默认）都不会添加任何语气标签，也不会调整语速。
 
-**局限**：语气标签改变的是表演方式（更软、更俏皮、多笑），并不改变音色的年龄。想换更幼的音色本身，需要把 `defaultVoice` 改成账号里的其他音色（例如 `fish-luoli-mengmei` 萝莉萌妹、`qwen-cute-zh` 可爱女声），或者使用官网音色设计 / 音色克隆（会消耗套餐时长）。本插件默认仍保留 `deepseek`。
+**局限**：开启后，语气标签改变的是表演方式（更软、更俏皮、多笑），并不改变音色的年龄。想换更幼的音色本身，需要把 `defaultVoice` 改成账号里的其他音色（例如 `fish-luoli-mengmei` 萝莉萌妹、`qwen-cute-zh` 可爱女声），或者使用官网音色设计 / 音色克隆（会消耗套餐时长）。插件默认音色仍为 `deepseek`。
 
 ## 不朗读的内容
 
