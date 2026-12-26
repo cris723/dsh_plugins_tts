@@ -2,8 +2,9 @@
  * 大肥鱼语音播放：Host 半边。
  *
  * 注册一个需要登录态的本地朗读路由。每次请求从 Session 日志中读取一条已完成的
- * 助手消息，把 Markdown 转成口语文本并切块，再调用大肥鱼 TTS 云端合成接口
- * （默认 deepseek 音色）返回一段 MP3。密钥只在 Host 端读取，不发送到客户端。
+ * 助手消息，把 Markdown 转成口语文本并切块，默认给 deepseek 音色加上偏少萝莉的
+ * 软甜、俏皮、多语气标签，再调用大肥鱼 TTS 云端合成接口返回一段 MP3。
+ * 密钥只在 Host 端读取，不发送到客户端。
  */
 
 import { readFileSync } from 'node:fs';
@@ -16,6 +17,150 @@ const PART_LIMIT = 90;
 const UPSTREAM_TIMEOUT_MS = 45000;
 const CLOUD_BASE_URL = 'https://tts.licoai.tech/tts-api';
 const DEFAULT_VOICE = 'deepseek';
+export const TONE_STYLE = 'loli-lite';
+export const TONE_SPEED_FACTOR = 1.04;
+
+const TONE_TAGS = Object.freeze({
+  soft: '[soft tone]',
+  giggle: '[轻笑]',
+  titter: '[偷笑]',
+  giggles: '[giggles]',
+  kiss: '[亲亲]',
+  gasp: '[gasps]',
+  think: '[嗯]',
+  slow: '[slow]',
+});
+const TONE_CUES = Object.freeze({
+  playful: /(嘿嘿|嘻嘻|哼哼|才不|才不是|略略|摸鱼|偷懒|逗你|骗你的|不告诉你|小秘密)/u,
+  affection: /(亲亲|么么|啵啵|抱抱|贴贴)/u,
+  surprise: /(哇塞|哇哦|天哪|居然|竟然|不会吧|真的吗|咦|诶)/u,
+  cheerful: /(你好|嗨|哈喽|早安|早上好|午安|晚上好|晚安|开工|冲呀|好耶|太棒|太好啦|当然|没问题|可以呀|好呀|好嘞)/u,
+});
+
+/**
+ * 默认开启 "loli-lite"；settings.json 里写 toneStyle: "off" 可恢复原始朗读。
+ * 服务端没有独立的年龄/音色提示词，这里只用官方文档列出的正文标签。
+ */
+export function normalizeToneStyle(value) {
+  if (value === false) return 'off';
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'off' || normalized === 'none' || normalized === 'raw' || normalized === 'default') return 'off';
+  }
+  return TONE_STYLE;
+}
+
+/** 少萝莉风格把用户设置的语速轻微提高 4%，并始终限制在接口允许的 0.5–2.0。 */
+export function effectiveSpeed(baseSpeed, toneStyle = TONE_STYLE) {
+  const raw = Number.isFinite(baseSpeed) ? Math.min(2, Math.max(0.5, baseSpeed)) : 1;
+  if (normalizeToneStyle(toneStyle) === 'off') return raw;
+  return Math.min(2, Math.max(0.5, Number((raw * TONE_SPEED_FACTOR).toFixed(2))));
+}
+
+function sentenceKind(sentence) {
+  if (TONE_CUES.playful.test(sentence)) return 'playful';
+  if (TONE_CUES.affection.test(sentence)) return 'affection';
+  if (TONE_CUES.surprise.test(sentence)) return 'surprise';
+  if (/[？?]\s*["'”’）」』】\]]*$/u.test(sentence)) return 'question';
+  if (/[！!]\s*["'”’）」』】\]]*$/u.test(sentence) || TONE_CUES.cheerful.test(sentence)) return 'cheerful';
+  return 'neutral';
+}
+
+/** 按中文句末标点和换行拆句，保留标点与闭合引号；纯标点片段并回相邻句子。 */
+export function splitSentences(text) {
+  const input = String(text ?? '').trim();
+  if (!input) return [];
+  const sentences = [];
+  const enders = new Set([...'。！？!?；;…']);
+  let pending = '';
+  let start = 0;
+  const push = (piece) => {
+    if (!piece) return;
+    if (/[\p{L}\p{N}]/u.test(piece)) {
+      sentences.push(pending + piece);
+      pending = '';
+    } else if (sentences.length > 0) {
+      sentences[sentences.length - 1] += piece;
+    } else {
+      pending += piece;
+    }
+  };
+  for (let index = 0; index < input.length; index++) {
+    if (!enders.has(input[index]) && input[index] !== '\n') continue;
+    let end = index + 1;
+    while (end < input.length && (enders.has(input[end]) || input[end] === '～' || input[end] === '~')) end++;
+    while (end < input.length && /["'”’）)】」』]/.test(input[end])) end++;
+    push(input.slice(start, end).replace(/\n/g, ' ').trim());
+    start = end;
+    index = end - 1;
+  }
+  const rest = input.slice(start).replace(/\n/g, ' ').trim();
+  if (rest) push(rest);
+  if (sentences.length === 0) return pending ? [pending] : [];
+  if (pending) sentences[0] = pending + sentences[0];
+  return sentences;
+}
+
+/**
+ * 在正文中插入官方支持的语气标签，塑造软甜、俏皮、爱笑、带一点奶气的少萝莉感。
+ * 只加标签，不改写说话内容；每块正文最多两个内部情绪标签，避免过密。
+ */
+export function styleSpeechPart(text, options = {}) {
+  const toneStyle = normalizeToneStyle(options.toneStyle);
+  const raw = String(text ?? '').trim();
+  if (!raw || toneStyle === 'off') return raw;
+  if (!/[\p{L}\p{N}]/u.test(raw)) return raw;
+  const sentences = splitSentences(raw);
+  if (sentences.length === 0) return raw;
+  const kinds = sentences.map(sentenceKind);
+
+  const opener = [TONE_TAGS.soft];
+  const first = kinds[0];
+  const has = (kind) => kinds.includes(kind);
+  if (first === 'affection') opener.push(TONE_TAGS.kiss);
+  else if (has('playful')) opener.push(TONE_TAGS.titter);
+  else if (has('affection') || has('cheerful')) opener.push(TONE_TAGS.giggle);
+  else if (first === 'surprise') opener.push(TONE_TAGS.gasp);
+  else if (first === 'question') opener.push(TONE_TAGS.think);
+
+  const parts = [opener.join(' '), sentences[0]];
+  let interior = 0;
+  let usedKiss = first === 'affection';
+  let usedGasp = first === 'surprise';
+  let usedThink = first === 'question';
+  let usedTitter = false;
+  let usedGiggle = false;
+  for (let index = 1; index < sentences.length; index++) {
+    const kind = kinds[index];
+    let tag = null;
+    if (interior < 2) {
+      if (kind === 'playful' && !usedTitter) {
+        tag = opener.includes(TONE_TAGS.titter) ? TONE_TAGS.giggles : TONE_TAGS.titter;
+        usedTitter = true;
+      } else if (kind === 'affection' && !usedKiss) {
+        tag = TONE_TAGS.kiss;
+        usedKiss = true;
+      } else if (kind === 'surprise' && !usedGasp) {
+        tag = TONE_TAGS.gasp;
+        usedGasp = true;
+      } else if (kind === 'question' && !usedThink) {
+        tag = TONE_TAGS.think;
+        usedThink = true;
+      } else if (kind === 'cheerful' && !usedGiggle) {
+        tag = opener.includes(TONE_TAGS.giggle) ? TONE_TAGS.giggles : TONE_TAGS.giggle;
+        usedGiggle = true;
+      } else if (kind === 'neutral' && index === sentences.length - 1 && raw.length >= 40 && interior === 0) {
+        tag = TONE_TAGS.slow;
+      }
+    }
+    if (tag !== null) {
+      parts.push(tag);
+      interior += 1;
+    }
+    parts.push(sentences[index]);
+  }
+  return parts.join(' ');
+}
 
 export const inject = ['webServer', 'sessions', 'sessionPersistence'];
 
@@ -65,11 +210,13 @@ async function handleRequest(ctx, request) {
   const baseUrl = String(settings.baseUrl || CLOUD_BASE_URL).trim().replace(/\/+$/, '');
   const voice = String(settings.defaultVoice || DEFAULT_VOICE).trim().slice(0, 64) || DEFAULT_VOICE;
   const rawSpeed = Number(settings.speed);
-  const speed = Number.isFinite(rawSpeed) ? Math.min(2, Math.max(0.5, rawSpeed)) : 1;
+  const toneStyle = normalizeToneStyle(settings.toneStyle);
+  const speed = effectiveSpeed(rawSpeed, toneStyle);
+  const styledText = styleSpeechPart(parts[part], { toneStyle });
 
   let audio;
   try {
-    audio = await synthesize(baseUrl, apiKey, parts[part], voice, speed, request.signal);
+    audio = await synthesize(baseUrl, apiKey, styledText, voice, speed, request.signal);
   } catch (error) {
     if (request.signal.aborted || (error !== null && typeof error === 'object' && error.name === 'AbortError')) {
       return jsonResponse(499, { error: 'aborted' });
@@ -92,6 +239,7 @@ async function handleRequest(ctx, request) {
       'X-Dafeiyu-Parts': String(parts.length),
       'X-Dafeiyu-Part': String(part),
       'X-Dafeiyu-Voice': voice,
+      'X-Dafeiyu-Tone': toneStyle,
     },
   });
 }

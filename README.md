@@ -1,6 +1,6 @@
 # 大肥鱼语音播放
 
-给每条已完成的助手回复加一个「用大肥鱼语音朗读」喇叭按钮，点一下就能用视频里大肥鱼本人的声线把回复念出来。
+给每条已完成的助手回复加一个「用大肥鱼语音朗读」喇叭按钮，点一下就能用视频里大肥鱼本人的声线把回复念出来。默认带上偏少萝莉的软甜、俏皮语气。
 
 ## 从 GitHub 安装
 
@@ -24,11 +24,25 @@
 ## 音色与语音来源
 
 - 使用 [大肥鱼 TTS 云端音频平台](https://tts.licoai.tech/) 的 `deepseek` 音色，即视频里大肥鱼本人的声线。
-- Host 插件读取 Session 日志中的助手消息正文，剔除 Markdown 标记后切成约 90 字的小段，再逐段调用 `POST https://tts.licoai.tech/tts-api/v1/speech`（`voice: "deepseek"`、`format: "mp3"`），返回 MP3 后在浏览器用 Web Audio API 播放。
+- Host 插件读取 Session 日志中的助手消息正文，剔除 Markdown 标记后切成约 90 字的小段，给每段加上语气标签，再逐段调用 `POST https://tts.licoai.tech/tts-api/v1/speech`（`voice: "deepseek"`、`format: "mp3"`、`speed` 见下），返回 MP3 后在浏览器用 Web Audio API 播放。
 - 费用走大肥鱼 TTS 的套餐额度（按输出音频秒数扣除），不消耗 DeepSeek 账号或 API Key 额度。
 - 密钥只在 Host 端读取，不会下发到浏览器：优先读 `~/.dsh/dafeiyu-tts/settings.json` 里的 `apiKey`（Windows 为 `%USERPROFILE%\.dsh\dafeiyu-tts\settings.json`），其次读环境变量 `DAFEIYU_TTS_API_KEY`。
-- 只发送需要朗读的那一小段回复正文到云端，不发送会话历史、用户消息、工具结果或任何凭据。播放不会写入 Session，也不会进入模型上下文。
-- 当前默认 `deepseek` 音色、语速 `1.0`；可在大肥鱼 TTS 设置文件的 `defaultVoice`、`speed` 字段调整，下一次朗读生效。
+- 只发送需要朗读的那一小段口语文本（含官方语气标签）到云端，不发送会话历史、用户消息、工具结果或任何凭据。播放不会写入 Session，也不会进入模型上下文。
+- 当前默认 `deepseek` 音色、`toneStyle: "loli-lite"`、基础语速 `1.0`（实际发送 `1.04`）；可在大肥鱼 TTS 设置文件的 `defaultVoice`、`speed`、`toneStyle` 字段调整，下一次朗读生效。
+
+## 默认语气：轻量少萝莉（loli-lite）
+
+大肥鱼 TTS 的原生语音接口（`POST /tts-api/v1/speech`）只接受 `text`、`voice`、`speed`、`format`、`sample_rate` 等字段，**没有独立的年龄或风格提示词参数**。所以本插件不改音色本身，而是在朗读正文里自动插入官方支持的方括号语气标签，并轻微提一点语速，让 `deepseek` 音色听起来更软、更爱笑、带一点俏皮：
+
+- 每段开头加 `[soft tone]`，让整段语气放软。
+- 按句子内容加 `[轻笑]`、`[偷笑]`、`[giggles]`、`[嗯]`、`[亲亲]`、`[gasps]`；较长且平缓的段落结尾会加 `[slow]`。
+- 实际发送语速为设置里的 `speed` × 1.04，并限制在接口允许的 `0.5–2.0`。
+- 每段（约 90 字）除开头外最多 2 个情绪标签，避免每句都加标签、听起来做作。
+- 标签只加在发送给 TTS 的文本里，Session 日志、界面字幕和复制出来的回复都不受影响。
+
+在 `%USERPROFILE%\.dsh\dafeiyu-tts\settings.json` 里加 `"toneStyle": "off"` 可关闭自动语气标签并恢复原始语速；不写该字段时默认就是 `loli-lite`。
+
+**局限**：语气标签改变的是表演方式（更软、更俏皮、多笑），并不改变音色的年龄。想换更幼的音色本身，需要把 `defaultVoice` 改成账号里的其他音色（例如 `fish-luoli-mengmei` 萝莉萌妹、`qwen-cute-zh` 可爱女声），或者使用官网音色设计 / 音色克隆（会消耗套餐时长）。本插件默认仍保留 `deepseek`。
 
 ## 不朗读的内容
 
