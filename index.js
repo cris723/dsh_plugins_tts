@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const ROUTE = '/dafeiyu-tts/audio';
 const WINDOW = 256;
-const PART_LIMIT = 90;
+const PART_LIMIT = 160;
 const UPSTREAM_TIMEOUT_MS = 45000;
 const CLOUD_BASE_URL = 'https://tts.licoai.tech/tts-api';
 const DEFAULT_VOICE = 'deepseek';

@@ -83,6 +83,7 @@ window.__ModuleLoader__.load({
     ].join('\n');
 
     const AUTO_READ_KEY = 'dafeiyu-tts:auto-read';
+    const PREFETCH_AHEAD = 2;
 
     function loadAutoRead() {
       try {
@@ -257,9 +258,12 @@ window.__ModuleLoader__.load({
         this.prefetch(run, index + 1);
       }
 
-      prefetch(run, index) {
-        if (index >= run.total || run.buffers.has(index) || run.pending.has(index)) return;
-        this.load(run, index).catch(() => {});
+      prefetch(run, from) {
+        const end = Math.min(run.total, from + PREFETCH_AHEAD);
+        for (let index = from; index < end; index++) {
+          if (run.buffers.has(index) || run.pending.has(index)) continue;
+          this.load(run, index).catch(() => {});
+        }
       }
 
       advance(run) {

@@ -8,6 +8,7 @@ import {
   effectiveSpeed,
   normalizeToneStyle,
   splitSentences,
+  splitParts,
   styleSpeechPart,
 } from '../index.js';
 
@@ -143,4 +144,13 @@ test('loli-lite 保留较克制的软甜语气', () => {
     styleSpeechPart('主人，搞定了。插件已经更新好了！', { toneStyle: 'loli-lite' }),
     '[soft tone] [轻笑] 主人，搞定了。 [giggles] 插件已经更新好了！',
   );
+});
+
+test('长回复按 160 字上限切段且 100 字不再被拆开', () => {
+  assert.equal(splitParts('好。'.repeat(50)).length, 1);
+  const text = '好的。'.repeat(200);
+  const parts = splitParts(text);
+  assert.ok(parts.length >= 2);
+  assert.ok(parts.every(part => part.length <= 160));
+  assert.equal(parts.join(''), text);
 });
