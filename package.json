@@ -1,0 +1,42 @@
+{
+  "name": "@local/dsh-dafeiyu-tts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "大肥鱼语音播放：用大肥鱼 TTS 的 deepseek 音色逐段朗读助手回复。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cris723/dsh_plugins_tts.git"
+  },
+  "homepage": "https://github.com/cris723/dsh_plugins_tts#readme",
+  "bugs": {
+    "url": "https://github.com/cris723/dsh_plugins_tts/issues"
+  },
+  "type": "module",
+  "engines": {
+    "dsh": "^0.4.0-alpha.2"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
