@@ -3,7 +3,7 @@
  *
  * 注册一个需要登录态的本地朗读路由。每次请求从 Session 日志中读取一条已完成的
  * 助手消息，把 Markdown 转成口语文本并切块，默认给 deepseek 音色加上偏少萝莉的
- * 软甜、俏皮、多语气标签，再调用大肥鱼 TTS 云端合成接口返回一段 MP3。
+ * 俏皮、多语气标签，再调用大肥鱼 TTS 云端合成接口返回一段 MP3。
  * 密钥只在 Host 端读取，不发送到客户端。
  */
 
@@ -17,7 +17,8 @@ const PART_LIMIT = 90;
 const UPSTREAM_TIMEOUT_MS = 45000;
 const CLOUD_BASE_URL = 'https://tts.licoai.tech/tts-api';
 const DEFAULT_VOICE = 'deepseek';
-export const TONE_STYLE = 'loli-lite';
+export const TONE_STYLE = 'loli-playful';
+export const LITE_TONE_STYLE = 'loli-lite';
 export const TONE_SPEED_FACTOR = 1.04;
 
 const TONE_TAGS = Object.freeze({
@@ -38,14 +39,16 @@ const TONE_CUES = Object.freeze({
 });
 
 /**
- * 默认开启 "loli-lite"；settings.json 里写 toneStyle: "off" 可恢复原始朗读。
+ * 默认开启 "loli-playful"（每段都带俏皮语气）；settings.json 里写
+ * toneStyle: "loli-lite" 回到较克制的软甜版本，写 "off" 恢复原始朗读。
  * 服务端没有独立的年龄/音色提示词，这里只用官方文档列出的正文标签。
  */
 export function normalizeToneStyle(value) {
   if (value === false) return 'off';
   if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
-    if (normalized === 'off' || normalized === 'none' || normalized === 'raw' || normalized === 'default') return 'off';
+    if (normalized === 'off' || normalized === 'none' || normalized === 'raw') return 'off';
+    if (normalized === LITE_TONE_STYLE || normalized === 'soft') return LITE_TONE_STYLE;
   }
   return TONE_STYLE;
 }
@@ -103,6 +106,7 @@ export function splitSentences(text) {
 
 /**
  * 在正文中插入官方支持的语气标签，塑造软甜、俏皮、爱笑、带一点奶气的少萝莉感。
+ * 默认风格在每段开头固定带 [soft tone] [偷笑]；loli-lite 则按内容自适应。
  * 只加标签，不改写说话内容；每块正文最多两个内部情绪标签，避免过密。
  */
 export function styleSpeechPart(text, options = {}) {
@@ -117,7 +121,12 @@ export function styleSpeechPart(text, options = {}) {
   const opener = [TONE_TAGS.soft];
   const first = kinds[0];
   const has = (kind) => kinds.includes(kind);
-  if (first === 'affection') opener.push(TONE_TAGS.kiss);
+  if (toneStyle === TONE_STYLE) {
+    opener.push(TONE_TAGS.titter);
+    if (first === 'affection') opener.push(TONE_TAGS.kiss);
+    else if (first === 'surprise') opener.push(TONE_TAGS.gasp);
+    else if (first === 'question') opener.push(TONE_TAGS.think);
+  } else if (first === 'affection') opener.push(TONE_TAGS.kiss);
   else if (has('playful')) opener.push(TONE_TAGS.titter);
   else if (has('affection') || has('cheerful')) opener.push(TONE_TAGS.giggle);
   else if (first === 'surprise') opener.push(TONE_TAGS.gasp);
@@ -125,9 +134,9 @@ export function styleSpeechPart(text, options = {}) {
 
   const parts = [opener.join(' '), sentences[0]];
   let interior = 0;
-  let usedKiss = first === 'affection';
-  let usedGasp = first === 'surprise';
-  let usedThink = first === 'question';
+  let usedKiss = opener.includes(TONE_TAGS.kiss);
+  let usedGasp = opener.includes(TONE_TAGS.gasp);
+  let usedThink = opener.includes(TONE_TAGS.think);
   let usedTitter = false;
   let usedGiggle = false;
   for (let index = 1; index < sentences.length; index++) {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LITE_TONE_STYLE,
   TONE_SPEED_FACTOR,
   TONE_STYLE,
   effectiveSpeed,
@@ -27,15 +28,20 @@ const SAMPLES = [
   '……嗯。',
 ];
 
-test('默认启用轻量少萝莉语气', () => {
-  assert.equal(TONE_STYLE, 'loli-lite');
-  assert.equal(normalizeToneStyle(undefined), 'loli-lite');
-  assert.equal(normalizeToneStyle(null), 'loli-lite');
+test('默认启用轻量少萝莉·俏皮语气', () => {
+  assert.equal(TONE_STYLE, 'loli-playful');
+  assert.equal(LITE_TONE_STYLE, 'loli-lite');
+  assert.equal(normalizeToneStyle(undefined), 'loli-playful');
+  assert.equal(normalizeToneStyle(null), 'loli-playful');
+  assert.equal(normalizeToneStyle('loli-playful'), 'loli-playful');
+  assert.equal(normalizeToneStyle('playful'), 'loli-playful');
+  assert.equal(normalizeToneStyle('default'), 'loli-playful');
   assert.equal(normalizeToneStyle('loli-lite'), 'loli-lite');
+  assert.equal(normalizeToneStyle('soft'), 'loli-lite');
 });
 
 test('toneStyle 可以关闭', () => {
-  for (const value of ['off', 'none', 'raw', 'default', 'OFF', false]) {
+  for (const value of ['off', 'none', 'raw', 'OFF', false]) {
     assert.equal(normalizeToneStyle(value), 'off');
   }
 });
@@ -47,6 +53,7 @@ test('语速在基础值上乘 1.04 并限制在 0.5–2.0', () => {
   assert.equal(effectiveSpeed(1.98), 2);
   assert.equal(effectiveSpeed(0.1), 0.52);
   assert.equal(effectiveSpeed(Number.NaN), 1.04);
+  assert.equal(effectiveSpeed(1, 'loli-lite'), 1.04);
   assert.equal(effectiveSpeed(1, 'off'), 1);
   assert.equal(effectiveSpeed(2, 'off'), 2);
 });
@@ -66,6 +73,7 @@ test('默认风格只用官方标签，且不改写原始正文', () => {
     const tags = tagsOf(styled);
     assert.ok(tags.length >= 1, `${raw} 至少要有 [soft tone]`);
     assert.equal(tags[0], '[soft tone]', `${raw} 必须以 [soft tone] 开头`);
+    assert.equal(tags[1], '[偷笑]', `${raw} 默认俏皮风格必须紧跟 [偷笑]`);
     for (const tag of tags) assert.ok(OFFICIAL_TAGS.has(tag), `出现非官方标签 ${tag}`);
     assert.equal(speakable(styled), speakable(raw), `${raw} 去掉标签后正文应保持不变`);
   }
@@ -95,27 +103,41 @@ test('纯标点没有可读内容时不加标签', () => {
 });
 
 test('按内容选择语气标签', () => {
-  const playful = styleSpeechPart('才不是摸鱼呢！本鱼只是在偷偷充电。嘿嘿。');
-  assert.ok(playful.includes('[偷笑]'));
-  assert.ok(playful.includes('[giggles]'));
+  const playful = styleSpeechPart('才不是摸鱼呢！本鱼只是在偷偷充电。嘿嘿，被你发现啦。');
+  assert.equal(playful, '[soft tone] [偷笑] 才不是摸鱼呢！ 本鱼只是在偷偷充电。 [giggles] 嘿嘿，被你发现啦。');
 
   const affection = styleSpeechPart('晚安，亲亲。好梦呀！');
-  assert.ok(affection.includes('[亲亲]'));
-  assert.ok(affection.includes('[轻笑]'));
+  assert.equal(affection, '[soft tone] [偷笑] [亲亲] 晚安，亲亲。 [轻笑] 好梦呀！');
 
   const question = styleSpeechPart('今天想听点什么？');
-  assert.equal(question, '[soft tone] [嗯] 今天想听点什么？');
+  assert.equal(question, '[soft tone] [偷笑] [嗯] 今天想听点什么？');
 
   const surprise = styleSpeechPart('哇塞，居然成功了？');
-  assert.equal(surprise, '[soft tone] [gasps] 哇塞，居然成功了？');
+  assert.equal(surprise, '[soft tone] [偷笑] [gasps] 哇塞，居然成功了？');
 
   const greeting = styleSpeechPart('主人，搞定了。插件已经更新好了！');
-  assert.ok(greeting.includes('[轻笑]'));
-  assert.ok(greeting.includes('[giggles]'));
+  assert.equal(greeting, '[soft tone] [偷笑] 主人，搞定了。 [轻笑] 插件已经更新好了！');
 
   const shortNeutral = styleSpeechPart('把验证码贴给他。');
-  assert.deepEqual(tagsOf(shortNeutral), ['[soft tone]']);
+  assert.deepEqual(tagsOf(shortNeutral), ['[soft tone]', '[偷笑]']);
 
   const longNeutral = styleSpeechPart('窗外刚下过雨。空气里有一点点凉意，树叶上还挂着水珠，路边的灯也一盏一盏亮起来了，晚风轻轻吹过。');
-  assert.deepEqual(tagsOf(longNeutral), ['[soft tone]', '[slow]']);
+  assert.deepEqual(tagsOf(longNeutral), ['[soft tone]', '[偷笑]', '[slow]']);
+});
+
+test('loli-lite 保留 1.1.0 的克制软甜语气', () => {
+  assert.equal(styleSpeechPart('把验证码贴给他。', { toneStyle: 'loli-lite' }), '[soft tone] 把验证码贴给他。');
+  assert.equal(styleSpeechPart('今天想听点什么？', { toneStyle: 'loli-lite' }), '[soft tone] [嗯] 今天想听点什么？');
+  assert.equal(
+    styleSpeechPart('才不是摸鱼呢！本鱼只是在偷偷充电。嘿嘿。', { toneStyle: 'loli-lite' }),
+    '[soft tone] [偷笑] 才不是摸鱼呢！ 本鱼只是在偷偷充电。 [giggles] 嘿嘿。',
+  );
+  assert.equal(
+    styleSpeechPart('晚安，亲亲。好梦呀！', { toneStyle: 'loli-lite' }),
+    '[soft tone] [亲亲] 晚安，亲亲。 [轻笑] 好梦呀！',
+  );
+  assert.equal(
+    styleSpeechPart('主人，搞定了。插件已经更新好了！', { toneStyle: 'loli-lite' }),
+    '[soft tone] [轻笑] 主人，搞定了。 [giggles] 插件已经更新好了！',
+  );
 });
