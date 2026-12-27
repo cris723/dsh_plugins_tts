@@ -87,6 +87,11 @@ window.__ModuleLoader__.load({
     const PLAYBACK_TARGET_PEAK = 0.8;
     const PLAYBACK_MAX_GAIN = 16;
 
+    /** 未落定的提交阶段；claimed 只是已认领的命令草稿，尚未发送。 */
+    function isSubmitInFlight(phase) {
+      return phase === 'adjudicating' || phase === 'submitting' || phase === 'sending';
+    }
+
     function loadAutoRead() {
       try {
         const saved = localStorage.getItem(AUTO_READ_KEY);
@@ -412,16 +417,60 @@ window.__ModuleLoader__.load({
       return null;
     }
 
-    function PlayerDock({ sessionId, usePlayer, useChat, useSession, stop, dismissNotice, leave, autoPlay, toggleAutoRead, t }) {
+    /** 最新一条已进入对话的用户消息（含队列插话）。 */
+    function latestSubmittedNode(snapshot) {
+      if (snapshot === undefined || snapshot === null) return null;
+      const order = snapshot.order;
+      for (let index = order.length - 1; index >= 0; index--) {
+        const node = snapshot.nodes.get(order[index]);
+        if (node !== undefined && (node.kind === 'user' || node.kind === 'steering')) {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    function submittedMessageId(snapshot) {
+      const id = latestSubmittedNode(snapshot)?.data?.messageId;
+      return typeof id === 'string' && id !== '' ? id : null;
+    }
+
+    function submittedMessageAnchor(snapshot) {
+      const anchor = latestSubmittedNode(snapshot)?.anchorSeq;
+      return typeof anchor === 'number' && Number.isFinite(anchor) ? anchor : null;
+    }
+
+    /** 当前已载入对话窗口的最末锚点；翻页只会带来更小的序号。 */
+    function chatTailAnchor(snapshot) {
+      if (snapshot === undefined || snapshot === null) return null;
+      let tail = null;
+      for (const key of snapshot.order) {
+        const anchor = snapshot.nodes.get(key)?.anchorSeq;
+        if (typeof anchor === 'number' && Number.isFinite(anchor) && (tail === null || anchor > tail)) tail = anchor;
+      }
+      return tail;
+    }
+
+    function PlayerDock({ sessionId, usePlayer, useChat, useSession, useInput, stop, dismissNotice, leave, autoPlay, toggleAutoRead, t }) {
       const active = usePlayer(state => state.active !== null && state.active.sessionId === sessionId ? state.active : null);
       const notice = usePlayer(state => state.notice !== null && state.notice.sessionId === sessionId ? state.notice : null);
       const autoRead = usePlayer(state => state.autoRead);
       const openState = useSession(snapshot => snapshot.openState);
       const latestMessageId = useChat(latestAssistantMessageId);
+      const chatTailSeq = useChat(chatTailAnchor);
+      const lastSubmittedMessageId = useChat(submittedMessageId);
+      const lastSubmittedAnchor = useChat(submittedMessageAnchor);
+      const submitInFlight = useInput(state => isSubmitInFlight(state.phase));
       const autoReadRef = React.useRef({ sessionId: undefined, armed: false, last: null });
+      const submittedRef = React.useRef({ sessionId: undefined, highWater: null, last: null });
       const leaveRef = React.useRef(leave);
       leaveRef.current = leave;
+      const stopRef = React.useRef(stop);
+      stopRef.current = stop;
       React.useEffect(() => () => leaveRef.current(), []);
+      React.useEffect(() => {
+        if (submitInFlight) stopRef.current();
+      }, [submitInFlight]);
       React.useEffect(() => {
         const state = autoReadRef.current;
         if (state.sessionId !== sessionId) {
@@ -444,6 +493,29 @@ window.__ModuleLoader__.load({
         state.last = latestMessageId;
         if (latestMessageId !== null && autoRead) autoPlay(latestMessageId);
       }, [sessionId, openState, latestMessageId, autoRead, autoPlay]);
+      React.useEffect(() => {
+        const state = submittedRef.current;
+        const seenThrough = chatTailSeq === null
+          ? lastSubmittedAnchor
+          : lastSubmittedAnchor === null ? chatTailSeq : Math.max(chatTailSeq, lastSubmittedAnchor);
+        if (state.sessionId !== sessionId) {
+          state.sessionId = sessionId;
+          state.highWater = seenThrough;
+          state.last = lastSubmittedMessageId;
+          return;
+        }
+        if (state.highWater === null) {
+          state.highWater = seenThrough;
+          state.last = lastSubmittedMessageId;
+          return;
+        }
+        const previousHighWater = state.highWater;
+        if (seenThrough !== null && seenThrough > previousHighWater) state.highWater = seenThrough;
+        if (state.last === lastSubmittedMessageId) return;
+        state.last = lastSubmittedMessageId;
+        if (lastSubmittedMessageId !== null && lastSubmittedAnchor !== null
+          && lastSubmittedAnchor > previousHighWater) stopRef.current();
+      }, [sessionId, chatTailSeq, lastSubmittedMessageId, lastSubmittedAnchor]);
       const text = active !== null
         ? (active.phase === 'loading' ? t('dock.loading') : t('dock.playing'))
         : notice !== null ? t('notice.' + notice.kind) : '';

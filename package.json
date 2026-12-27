@@ -13,7 +13,7 @@
   },
   "type": "module",
   "scripts": {
-    "test": "node test/tone-style.test.mjs && node test/player-prefetch.test.mjs"
+    "test": "node test/tone-style.test.mjs && node test/player-submit.test.mjs && node test/player-prefetch.test.mjs"
   },
   "engines": {
     "dsh": "^0.4.0-alpha.2"
